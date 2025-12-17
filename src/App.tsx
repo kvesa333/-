@@ -36,6 +36,7 @@ import {
   Divider,
   MenuItem,
   Switch,
+  Tooltip,
 } from "@mui/material";
 import SettingsIcon from "@mui/icons-material/Settings";
 import {
@@ -52,6 +53,15 @@ import {
 } from "./shared/model/types";
 import { AuthScreen } from "./features/auth/ui/AuthScreen";
 import { SettingsDialog } from "./features/settings/ui/SettingsDialog";
+import {
+  ArrowBack,
+  ArrowBackOutlined,
+  CalendarViewMonthOutlined,
+  ChevronLeftOutlined,
+  ChevronRightOutlined,
+  ViewDayOutlined,
+  ViewWeekOutlined,
+} from "@mui/icons-material";
 
 interface User {
   id: string;
@@ -570,9 +580,6 @@ function App() {
           sx={{ mb: 1 }}
         >
           <Box>
-            <Typography variant="h4" fontWeight="bold">
-              Календарь событий
-            </Typography>
             <Typography variant="body2" color="text.secondary">
               {user.name || user.email}
             </Typography>
@@ -591,59 +598,101 @@ function App() {
           </Stack>
         </Stack>
 
-        <Typography
-          variant="h3"
-          align="center"
-          gutterBottom
-          sx={{
-            my: 4,
-            fontWeight: 500,
-            color: "primary.main",
-            textTransform: "capitalize",
-          }}
-        >
-          {currentTitle}
-        </Typography>
-
         {/* Панель управления: навигация и переключение вида */}
-        <Stack
-          direction={{ xs: "column", sm: "row" }}
-          spacing={3}
-          justifyContent="center"
+        <Box
+          display="flex"
+          justifyContent="space-between"
           alignItems="center"
-          sx={{ mb: 3 }}
+          mb={3}
+          gap={2}
         >
-          <ButtonGroup variant="contained" color="primary">
-            <Button onClick={goToPrev}>← Назад</Button>
+          <ButtonGroup size="small" variant="outlined" disableElevation>
+            <Tooltip title="Назад">
+              <Button onClick={goToPrev}>
+                <ChevronLeftOutlined fontSize="small" />
+              </Button>
+            </Tooltip>
             <Button onClick={goToToday}>Сегодня</Button>
-            <Button onClick={goToNext}>Вперёд →</Button>
+            <Tooltip title="Вперёд">
+              <Button onClick={goToNext}>
+                <ChevronRightOutlined fontSize="small" />
+              </Button>
+            </Tooltip>
           </ButtonGroup>
+          <Box
+            width={1}
+            borderRadius={4}
+            sx={{
+              backgroundImage: `url(${backgroundUrl})`,
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }}
+          >
+            <Box
+              borderRadius={4}
+              sx={{
+                minHeight: "100px",
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "center",
+                height: "100%",
+                backdropFilter: "blur(5px)",
+              }}
+            >
+              <Typography
+                variant="h6"
+                align="center"
+                gutterBottom
+                sx={{
+                  mb: 0,
+                  px: 1,
+                  minWidth: "200px",
+                  textTransform: "capitalize",
+                  borderRadius: "8px 8px 0 0",
+                  bgcolor:
+                    themeMode === "light"
+                      ? "rgba(248, 246, 251, 1)"
+                      : "rgba(15, 23, 42, 0.85)",
+                }}
+              >
+                {currentTitle}
+              </Typography>
+            </Box>
+          </Box>
 
-          <ButtonGroup variant="outlined" color="secondary">
-            <Button
-              variant={
-                currentView === "dayGridMonth" ? "contained" : "outlined"
-              }
-              onClick={() => setCurrentView("dayGridMonth")}
-            >
-              Месяц
-            </Button>
-            <Button
-              variant={
-                currentView === "timeGridWeek" ? "contained" : "outlined"
-              }
-              onClick={() => setCurrentView("timeGridWeek")}
-            >
-              Неделя
-            </Button>
-            <Button
-              variant={currentView === "timeGridDay" ? "contained" : "outlined"}
-              onClick={() => setCurrentView("timeGridDay")}
-            >
-              День
-            </Button>
+          <ButtonGroup disableElevation size="small" variant="outlined">
+            <Tooltip title="Месяц">
+              <Button
+                variant={
+                  currentView === "dayGridMonth" ? "contained" : "outlined"
+                }
+                onClick={() => setCurrentView("dayGridMonth")}
+              >
+                <CalendarViewMonthOutlined fontSize="small" />
+              </Button>
+            </Tooltip>
+            <Tooltip title="Неделя">
+              <Button
+                variant={
+                  currentView === "timeGridWeek" ? "contained" : "outlined"
+                }
+                onClick={() => setCurrentView("timeGridWeek")}
+              >
+                <ViewWeekOutlined fontSize="small" />
+              </Button>
+            </Tooltip>
+            <Tooltip title="День">
+              <Button
+                variant={
+                  currentView === "timeGridDay" ? "contained" : "outlined"
+                }
+                onClick={() => setCurrentView("timeGridDay")}
+              >
+                <ViewDayOutlined fontSize="small" />
+              </Button>
+            </Tooltip>
           </ButtonGroup>
-        </Stack>
+        </Box>
 
         {/* Поиск и фильтры */}
         <Paper
