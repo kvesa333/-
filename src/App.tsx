@@ -4,7 +4,16 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import ruLocale from "@fullcalendar/core/locales/ru";
-
+import esLocale from "@fullcalendar/core/locales/es";
+import frLocale from "@fullcalendar/core/locales/fr";
+import deLocale from "@fullcalendar/core/locales/de";
+import itLocale from "@fullcalendar/core/locales/it";
+import ptBrLocale from "@fullcalendar/core/locales/pt-br";
+import zhCnLocale from "@fullcalendar/core/locales/zh-cn";
+import jaLocale from "@fullcalendar/core/locales/ja";
+import ukLocale from "@fullcalendar/core/locales/uk";
+import plLocale from "@fullcalendar/core/locales/pl";
+import trLocale from "@fullcalendar/core/locales/tr";
 import {
   Container,
   Typography,
@@ -12,22 +21,62 @@ import {
   Button,
   ButtonGroup,
   Stack,
+  IconButton,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
   TextField,
   DialogContentText,
+  Chip,
+  Paper,
+  FormGroup,
+  FormControlLabel,
+  Checkbox,
+  Divider,
+  MenuItem,
+  Switch,
 } from "@mui/material";
+import SettingsIcon from "@mui/icons-material/Settings";
+import {
+  CalendarEvent,
+  Category,
+  Language,
+  Reminder,
+  ThemeMode,
+  CATEGORY_OPTIONS,
+  REMINDER_OPTIONS,
+  SUPPORTED_LANGUAGES,
+  formatMonthTitle,
+  getCategoryColor,
+} from "./shared/model/types";
+import { AuthScreen } from "./features/auth/ui/AuthScreen";
+import { SettingsDialog } from "./features/settings/ui/SettingsDialog";
 
-interface CalendarEvent {
+interface User {
   id: string;
-  title: string;
-  start: string;
-  end?: string;
+  email: string;
+  name?: string;
+  // В демо-проекте пароль хранится в localStorage в открытом виде.
+  // В реальном приложении нужен backend и безопасное хранение пароля.
+  password: string;
 }
 
 function App() {
+  // --- Аутентификация ---
+  const [user, setUser] = useState<User | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authName, setAuthName] = useState("");
+
+  // --- Настройки ---
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [language, setLanguage] = useState<Language>("ru");
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+
+  // Состояния данных
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [currentView, setCurrentView] = useState<
     "dayGridMonth" | "timeGridWeek" | "timeGridDay"
@@ -35,25 +84,75 @@ function App() {
   const [currentTitle, setCurrentTitle] = useState<string>("");
   const [backgroundUrl, setBackgroundUrl] = useState<string>("");
 
-  // Для создания/редактирования события
+  // Диалог создания/редактирования
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [eventTitle, setEventTitle] = useState("");
+  const [eventDescription, setEventDescription] = useState("");
+  const [eventCategory, setEventCategory] = useState<Category>("work");
+  const [eventReminders, setEventReminders] = useState<Reminder[]>([]);
   const [selectedRange, setSelectedRange] = useState<{
     start: string;
     end?: string;
   } | null>(null);
-  const [editingEventId, setEditingEventId] = useState<string | null>(null); // null = создание, иначе = редактирование
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
-  // Для удаления
+  // Диалог удаления
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [eventToDelete, setEventToDelete] = useState<CalendarEvent | null>(
     null
   );
 
+  // Поиск и фильтры
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeCategories, setActiveCategories] = useState<Category[]>([
+    "work",
+    "personal",
+    "rest",
+  ]);
+  const [filterStartDate, setFilterStartDate] = useState<string>(""); // YYYY-MM-DD
+  const [filterEndDate, setFilterEndDate] = useState<string>(""); // YYYY-MM-DD
+
+  // Напоминания таймеры
+  const timersRef = useRef<Record<string, number[]>>({}); // eventId -> timeouts
+
   const calendarRef = useRef<FullCalendar>(null);
 
   // Загрузка из localStorage
   useEffect(() => {
+    // Пользователь
+    try {
+      const storedUser = localStorage.getItem("currentUser");
+      if (storedUser) {
+        setUser(JSON.parse(storedUser));
+      }
+    } catch {
+      // ignore
+    }
+
+    // Настройки
+    try {
+      const storedLanguage = localStorage.getItem(
+        "calendarLanguage"
+      ) as Language | null;
+      const storedNotifications = localStorage.getItem(
+        "calendarNotificationsEnabled"
+      );
+      const storedTheme = localStorage.getItem(
+        "calendarThemeMode"
+      ) as ThemeMode | null;
+      if (storedLanguage && SUPPORTED_LANGUAGES.includes(storedLanguage)) {
+        setLanguage(storedLanguage);
+      }
+      if (storedNotifications !== null) {
+        setNotificationsEnabled(storedNotifications === "true");
+      }
+      if (storedTheme === "light" || storedTheme === "dark") {
+        setThemeMode(storedTheme);
+      }
+    } catch {
+      // ignore
+    }
+
     const saved = localStorage.getItem("calendarEvents");
     if (saved) {
       setEvents(JSON.parse(saved));
@@ -65,138 +164,380 @@ function App() {
     localStorage.setItem("calendarEvents", JSON.stringify(events));
   }, [events]);
 
-  // Обновление заголовка и фона
-  const handleDatesSet = (dateInfo: any) => {
-    setCurrentTitle(dateInfo.view.title);
+  useEffect(() => {
+    if (user) {
+      localStorage.setItem("currentUser", JSON.stringify(user));
+    } else {
+      localStorage.removeItem("currentUser");
+    }
+  }, [user]);
 
-    const currentMonth = dateInfo.view.getCurrentData().currentDate.getMonth();
+  useEffect(() => {
+    localStorage.setItem("calendarLanguage", language);
+  }, [language]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "calendarNotificationsEnabled",
+      String(notificationsEnabled)
+    );
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    localStorage.setItem("calendarThemeMode", themeMode);
+  }, [themeMode]);
+
+  // --- Обработчики аутентификации ---
+  const handleRegister = () => {
+    if (!authEmail.trim() || !authPassword.trim()) return;
+    const email = authEmail.trim().toLowerCase();
+    const name = authName.trim() || authEmail.trim();
+    try {
+      const raw = localStorage.getItem("calendarUsers");
+      const users: User[] = raw ? JSON.parse(raw) : [];
+      if (users.some((u) => u.email === email)) {
+        alert("Пользователь с таким email уже существует");
+        return;
+      }
+      const newUser: User = {
+        id: String(Date.now()),
+        email,
+        name,
+        password: authPassword,
+      };
+      const updated = [...users, newUser];
+      localStorage.setItem("calendarUsers", JSON.stringify(updated));
+      setUser(newUser);
+    } catch {
+      alert("Ошибка при регистрации");
+    }
+  };
+
+  const handleLogin = () => {
+    if (!authEmail.trim() || !authPassword.trim()) return;
+    const email = authEmail.trim().toLowerCase();
+    try {
+      const raw = localStorage.getItem("calendarUsers");
+      const users: User[] = raw ? JSON.parse(raw) : [];
+      const found = users.find(
+        (u) => u.email === email && u.password === authPassword
+      );
+      if (!found) {
+        alert("Неверный email или пароль");
+        return;
+      }
+      setUser(found);
+    } catch {
+      alert("Ошибка при входе");
+    }
+  };
+
+  const handleLogout = () => {
+    setUser(null);
+  };
+
+  // Установить заголовок и фон при смене дат
+  const handleDatesSet = (dateInfo: any) => {
+    const start = dateInfo.view.currentStart as Date;
+    setCurrentTitle(formatMonthTitle(start, language));
+
+    const m = start.getMonth(); // 0-11
     let url = "";
-    if (currentMonth === 11 || currentMonth <= 1) {
+    if (m === 11 || m <= 1) {
       url =
-        "https://images.pexels.com/photos/259620/pexels-photo-259620.jpeg?cs=srgb&dl=pexels-pixabay-259620.jpg&fm=jpg";
-    } else if (currentMonth >= 2 && currentMonth <= 4) {
+        "https://images.pexels.com/photos/259620/pexels-photo-259620.jpeg?auto=compress&cs=tinysrgb&w=1200";
+    } else if (m >= 2 && m <= 4) {
       url =
-        "https://media.istockphoto.com/id/487525939/photo/texas-bluebonnet-field-at-sunrise.jpg?s=612x612&w=0&k=20&c=7TVuNZ-1iUohzT0hbYuysa4N6CSG8zsJj4BIW-CoQok=";
-    } else if (currentMonth >= 5 && currentMonth <= 7) {
+        "https://images.pexels.com/photos/1212600/pexels-photo-1212600.jpeg?auto=compress&cs=tinysrgb&w=1200";
+    } else if (m >= 5 && m <= 7) {
       url =
-        "https://thumbs.dreamstime.com/b/landscape-beautiful-lake-tree-foreground-summer-lake-sunny-day-landscape-beautiful-lake-tree-395958529.jpg";
+        "https://images.pexels.com/photos/1761279/pexels-photo-1761279.jpeg?auto=compress&cs=tinysrgb&w=1200";
     } else {
       url =
-        "https://media.istockphoto.com/id/2166773378/photo/autumn-on-lake-gosau-in-salzkammergut-austria.jpg?s=612x612&w=0&k=20&c=MLZqujxxqGP2wjQaT6zVHhnEgiHQefzLiee5Hudaqx0=";
+        "https://images.pexels.com/photos/1702238/pexels-photo-1702238.jpeg?auto=compress&cs=tinysrgb&w=1200";
     }
     setBackgroundUrl(url);
   };
 
-  // Открытие диалога создания
+  // ВАЖНО: эта функция нужна календарю для выбора диапазона
   const handleDateSelect = (selectInfo: any) => {
     setSelectedRange({
       start: selectInfo.startStr,
       end: selectInfo.endStr || undefined,
     });
     setEventTitle("");
+    setEventDescription("");
+    setEventCategory("work");
+    setEventReminders([]);
     setEditingEventId(null);
     setEditDialogOpen(true);
     selectInfo.view.calendar.unselect();
   };
 
-  // Клик по событию — открытие редактирования
   const handleEventClick = (clickInfo: any) => {
     const event = events.find((e) => e.id === clickInfo.event.id);
     if (event) {
       setEventTitle(event.title);
+      setEventDescription(event.description || "");
+      setEventCategory(event.category || "work");
+      setEventReminders(event.reminders || []);
       setEditingEventId(event.id);
       setSelectedRange({ start: event.start, end: event.end });
       setEditDialogOpen(true);
     }
   };
 
-  // Сохранение (создание или обновление)
-  const handleSaveEvent = () => {
+  const ensureEndAfterStart = (startISO: string, endISO?: string) => {
+    const start = new Date(startISO).getTime();
+    if (!endISO) return new Date(start + 60 * 60 * 1000).toISOString(); // +1 час
+    const end = new Date(endISO).getTime();
+    if (end <= start) return new Date(start + 60 * 60 * 1000).toISOString(); // +1 час
+    return endISO;
+  };
+
+  const handleSaveEvent = async () => {
     if (!eventTitle.trim() || !selectedRange) return;
 
+    const startISO = selectedRange.start;
+    const endISO = ensureEndAfterStart(selectedRange.start, selectedRange.end);
+
+    const base: CalendarEvent = {
+      id: editingEventId ?? String(Date.now()),
+      title: eventTitle.trim(),
+      description: eventDescription.trim(),
+      start: startISO,
+      end: endISO,
+      category: eventCategory,
+      color: getCategoryColor(eventCategory),
+      reminders: eventReminders,
+    };
+
     if (editingEventId === null) {
-      // Создание нового
-      const newEvent: CalendarEvent = {
-        id: String(Date.now()),
-        title: eventTitle.trim(),
-        start: selectedRange.start,
-        end: selectedRange.end,
-      };
-      setEvents((prev) => [...prev, newEvent]);
+      setEvents((prev) => [...prev, base]);
     } else {
-      // Редактирование существующего
       setEvents((prev) =>
-        prev.map((ev) =>
-          ev.id === editingEventId ? { ...ev, title: eventTitle.trim() } : ev
-        )
+        prev.map((ev) => (ev.id === editingEventId ? base : ev))
       );
     }
 
+    // Попросим разрешение на уведомления, если включены напоминания
+    if (
+      notificationsEnabled &&
+      eventReminders.length > 0 &&
+      "Notification" in window
+    ) {
+      try {
+        if (Notification.permission === "default") {
+          await Notification.requestPermission();
+        }
+      } catch {}
+    }
+
     setEditDialogOpen(false);
-    setEventTitle("");
-    setSelectedRange(null);
-    setEditingEventId(null);
+    resetForm();
   };
 
-  // Отмена редактирования/создания
+  const resetForm = () => {
+    setEventTitle("");
+    setEventDescription("");
+    setSelectedRange(null);
+    setEditingEventId(null);
+    setEventCategory("work");
+    setEventReminders([]);
+  };
+
   const handleEditCancel = () => {
     setEditDialogOpen(false);
-    setEventTitle("");
-    setSelectedRange(null);
-    setEditingEventId(null);
+    resetForm();
   };
 
-  // Удаление — открытие подтверждения
   const handleDeleteClick = () => {
     if (editingEventId) {
       const event = events.find((e) => e.id === editingEventId);
       if (event) {
         setEventToDelete(event);
         setDeleteDialogOpen(true);
-        setEditDialogOpen(false); // Закрываем редактирование
+        setEditDialogOpen(false);
       }
     }
   };
 
-  // Подтверждение удаления
   const handleDeleteConfirm = () => {
     if (eventToDelete) {
       setEvents((prev) => prev.filter((ev) => ev.id !== eventToDelete.id));
+      clearEventTimers(eventToDelete.id);
     }
     setDeleteDialogOpen(false);
     setEventToDelete(null);
   };
 
-  // Отмена удаления
   const handleDeleteCancel = () => {
     setDeleteDialogOpen(false);
     setEventToDelete(null);
   };
 
-  // Drag/resize — изменение дат
   const handleEventChange = (changeInfo: any) => {
+    const id = changeInfo.event.id;
+    const startStr = changeInfo.event.startStr;
+    const endStr = changeInfo.event.endStr || undefined;
+
     setEvents((prev) =>
       prev.map((ev) =>
-        ev.id === changeInfo.event.id
+        ev.id === id
           ? {
               ...ev,
-              start: changeInfo.event.startStr,
-              end: changeInfo.event.endStr || undefined,
+              start: startStr,
+              end: endStr,
             }
           : ev
       )
     );
   };
 
+  // Навигация
   const goToPrev = () => calendarRef.current?.getApi().prev();
   const goToNext = () => calendarRef.current?.getApi().next();
   const goToToday = () => calendarRef.current?.getApi().today();
 
+  // Напоминания: очистка и планирование
+  const clearEventTimers = (eventId: string) => {
+    const timers = timersRef.current[eventId];
+    if (timers && timers.length) {
+      timers.forEach((t) => clearTimeout(t));
+    }
+    delete timersRef.current[eventId];
+  };
+
+  const scheduleEventReminders = (ev: CalendarEvent) => {
+    if (!notificationsEnabled) return;
+    clearEventTimers(ev.id);
+    if (!ev.reminders || ev.reminders.length === 0) return;
+
+    const startTime = new Date(ev.start).getTime();
+    const now = Date.now();
+
+    const timeouts: number[] = [];
+    ev.reminders.forEach((r) => {
+      const msBefore = REMINDER_OPTIONS.find((o) => o.value === r)?.ms || 0;
+      const triggerAt = startTime - msBefore;
+      const delay = triggerAt - now;
+      if (delay > 0) {
+        const tid = window.setTimeout(() => {
+          if (
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            new Notification("Напоминание о событии", {
+              body: `${ev.title} — ${new Date(ev.start).toLocaleString(
+                "ru-RU"
+              )}`,
+            });
+          } else {
+            // fallback: можно заменить на Snackbar/alert
+            console.log(
+              "Напоминание:",
+              ev.title,
+              new Date(ev.start).toLocaleString("ru-RU")
+            );
+          }
+        }, delay);
+        timeouts.push(tid);
+      }
+    });
+
+    if (timeouts.length) {
+      timersRef.current[ev.id] = timeouts;
+    }
+  };
+
+  // Перепланировать таймеры при изменении списка событий
+  useEffect(() => {
+    // очистим все
+    Object.keys(timersRef.current).forEach((id) => clearEventTimers(id));
+    // запланируем заново только будущие
+    events.forEach((ev) => {
+      if (new Date(ev.start).getTime() > Date.now()) {
+        scheduleEventReminders(ev);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, notificationsEnabled]);
+
+  // Фильтрация и поиск
+  const filteredEvents = events.filter((ev) => {
+    // Поиск по названию
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      if (!ev.title.toLowerCase().includes(q)) return false;
+    }
+    // Фильтр по категории
+    if (activeCategories.length && !activeCategories.includes(ev.category))
+      return false;
+
+    // Фильтр по дате
+    if (filterStartDate) {
+      const startFilterTs = new Date(filterStartDate + "T00:00:00").getTime();
+      const evStartTs = new Date(ev.start).getTime();
+      if (evStartTs < startFilterTs) return false;
+    }
+    if (filterEndDate) {
+      const endFilterTs = new Date(filterEndDate + "T23:59:59").getTime();
+      const evStartTs = new Date(ev.start).getTime();
+      if (evStartTs > endFilterTs) return false;
+    }
+
+    return true;
+  });
+
+  // UI выбора категорий
+  const toggleCategory = (cat: Category) => {
+    setActiveCategories((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
+  };
+
+  // UI выбора напоминаний
+  const toggleReminder = (rem: Reminder) => {
+    setEventReminders((prev) =>
+      prev.includes(rem) ? prev.filter((r) => r !== rem) : [...prev, rem]
+    );
+  };
+
+  // Преобразовать события для FullCalendar
+  const fcEvents = filteredEvents.map((e) => ({
+    ...e,
+    backgroundColor: e.color || getCategoryColor(e.category),
+    borderColor: e.color || getCategoryColor(e.category),
+  }));
+
+  // --- Экран аутентификации ---
+  if (!user) {
+    return (
+      <AuthScreen
+        themeMode={themeMode}
+        authMode={authMode}
+        authEmail={authEmail}
+        authPassword={authPassword}
+        authName={authName}
+        setAuthEmail={setAuthEmail}
+        setAuthPassword={setAuthPassword}
+        setAuthName={setAuthName}
+        setAuthMode={setAuthMode}
+        onLogin={handleLogin}
+        onRegister={handleRegister}
+      />
+    );
+  }
+
+  // --- Основной экран календаря ---
   return (
     <Box
       sx={{
         minHeight: "100vh",
-        backgroundImage: `url(${backgroundUrl})`,
+        backgroundImage:
+          themeMode === "light"
+            ? "linear-gradient(135deg, #e0f2fe 0%, #f5e9ff 35%, #ffe4f0 70%, #fff7ed 100%)"
+            : "linear-gradient(135deg, #020617 0%, #020617 40%, #0b1120 80%, #020617 100%)",
         backgroundSize: "cover",
         backgroundPosition: "center",
         backgroundAttachment: "fixed",
@@ -206,35 +547,71 @@ function App() {
       <Box
         sx={{
           position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(255, 255, 255, 0.75)",
-          backdropFilter: "blur(2px)",
+          inset: 0,
+          backgroundColor:
+            themeMode === "light"
+              ? "rgba(248, 250, 252, 0.78)"
+              : "rgba(15, 23, 42, 0.85)",
+          backdropFilter: "blur(10px)",
         }}
       />
-
-      <Container maxWidth="lg" sx={{ py: 4, position: "relative", zIndex: 1 }}>
-        <Typography variant="h4" align="center" gutterBottom fontWeight="bold">
-          Календарь событий
-        </Typography>
+      <Container
+        maxWidth="lg"
+        sx={{
+          py: 4,
+          position: "relative",
+          zIndex: 1,
+        }}
+      >
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+          sx={{ mb: 1 }}
+        >
+          <Box>
+            <Typography variant="h4" fontWeight="bold">
+              Календарь событий
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {user.name || user.email}
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Button size="small" onClick={handleLogout}>
+              Выйти
+            </Button>
+            <IconButton
+              color="primary"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Настройки"
+            >
+              <SettingsIcon />
+            </IconButton>
+          </Stack>
+        </Stack>
 
         <Typography
           variant="h3"
           align="center"
           gutterBottom
-          sx={{ my: 4, fontWeight: 500, color: "primary.main" }}
+          sx={{
+            my: 4,
+            fontWeight: 500,
+            color: "primary.main",
+            textTransform: "capitalize",
+          }}
         >
           {currentTitle}
         </Typography>
 
+        {/* Панель управления: навигация и переключение вида */}
         <Stack
           direction={{ xs: "column", sm: "row" }}
           spacing={3}
           justifyContent="center"
           alignItems="center"
-          sx={{ mb: 4 }}
+          sx={{ mb: 3 }}
         >
           <ButtonGroup variant="contained" color="primary">
             <Button onClick={goToPrev}>← Назад</Button>
@@ -268,12 +645,88 @@ function App() {
           </ButtonGroup>
         </Stack>
 
+        {/* Поиск и фильтры */}
+        <Paper
+          sx={{
+            p: 2.5,
+            mb: 3,
+            borderRadius: 3,
+            bgcolor:
+              themeMode === "light"
+                ? "rgba(255,255,255,0.9)"
+                : "rgba(15,23,42,0.9)",
+            boxShadow:
+              themeMode === "light"
+                ? "0 14px 35px rgba(15, 23, 42, 0.12)"
+                : "0 18px 40px rgba(15, 23, 42, 0.7)",
+          }}
+        >
+          <Stack
+            direction={{ xs: "column", md: "row" }}
+            spacing={2}
+            alignItems="center"
+          >
+            <TextField
+              label="Поиск по названию"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              size="small"
+              fullWidth
+            />
+            <TextField
+              label="С даты"
+              type="date"
+              value={filterStartDate}
+              onChange={(e) => setFilterStartDate(e.target.value)}
+              size="small"
+              InputLabelProps={{ shrink: true }}
+            />
+            <TextField
+              label="По дату"
+              type="date"
+              value={filterEndDate}
+              onChange={(e) => setFilterEndDate(e.target.value)}
+              size="small"
+              InputLabelProps={{ shrink: true }}
+            />
+          </Stack>
+          <Divider sx={{ my: 2 }} />
+          <Stack direction="row" spacing={1} flexWrap="wrap">
+            {CATEGORY_OPTIONS.map((c) => {
+              const active = activeCategories.includes(c.value);
+              return (
+                <Chip
+                  key={c.value}
+                  label={c.label}
+                  onClick={() => toggleCategory(c.value)}
+                  variant={active ? "filled" : "outlined"}
+                  sx={{
+                    backgroundColor: active ? c.color : "transparent",
+                    color: active ? "#fff" : "inherit",
+                  }}
+                />
+              );
+            })}
+          </Stack>
+        </Paper>
+
+        {/* Календарь */}
         <Box
           sx={{
-            bgcolor: "background.paper",
-            borderRadius: 2,
+            bgcolor:
+              themeMode === "light"
+                ? "rgba(255,255,255,0.95)"
+                : "rgba(15,23,42,0.96)",
+            borderRadius: 3,
             overflow: "hidden",
-            boxShadow: 6,
+            boxShadow:
+              themeMode === "light"
+                ? "0 20px 55px rgba(15, 23, 42, 0.16)"
+                : "0 24px 60px rgba(15, 23, 42, 0.85)",
+            border:
+              themeMode === "light"
+                ? "1px solid rgba(148, 163, 184, 0.25)"
+                : "1px solid rgba(148, 163, 184, 0.55)",
           }}
         >
           <FullCalendar
@@ -282,9 +735,21 @@ function App() {
             plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
             initialView={currentView}
             headerToolbar={false}
-            locales={[ruLocale]}
-            locale="ru"
-            events={events}
+            locales={[
+              ruLocale,
+              esLocale,
+              frLocale,
+              deLocale,
+              itLocale,
+              ptBrLocale,
+              zhCnLocale,
+              jaLocale,
+              ukLocale,
+              plLocale,
+              trLocale,
+            ]}
+            locale={language}
+            events={fcEvents}
             editable={true}
             selectable={true}
             selectMirror={true}
@@ -297,23 +762,135 @@ function App() {
             datesSet={handleDatesSet}
           />
         </Box>
+
+        {/* Статистика */}
+        <Paper
+          sx={{
+            mt: 3,
+            p: 2,
+            textAlign: "center",
+            borderRadius: 3,
+            bgcolor:
+              themeMode === "light"
+                ? "rgba(255,255,255,0.9)"
+                : "rgba(15,23,42,0.9)",
+            boxShadow:
+              themeMode === "light"
+                ? "0 10px 25px rgba(15, 23, 42, 0.10)"
+                : "0 16px 35px rgba(15, 23, 42, 0.8)",
+          }}
+        >
+          <Typography variant="body2" color="textSecondary">
+            Всего событий: <strong>{events.length}</strong>. Показано:{" "}
+            <strong>{filteredEvents.length}</strong>.
+          </Typography>
+        </Paper>
       </Container>
 
-      {/* Диалог создания / редактирования события */}
-      <Dialog open={editDialogOpen} onClose={handleEditCancel}>
+      {/* Диалог создания / редактирования */}
+      <Dialog
+        open={editDialogOpen}
+        onClose={handleEditCancel}
+        maxWidth="sm"
+        fullWidth
+      >
         <DialogTitle>
           {editingEventId === null ? "Новое событие" : "Редактировать событие"}
         </DialogTitle>
-        <DialogContent>
+        <DialogContent
+          sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 2 }}
+        >
           <TextField
             autoFocus
-            margin="dense"
             label="Название события"
             fullWidth
             value={eventTitle}
             onChange={(e) => setEventTitle(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSaveEvent()}
           />
+          <TextField
+            label="Описание"
+            fullWidth
+            multiline
+            rows={3}
+            value={eventDescription}
+            onChange={(e) => setEventDescription(e.target.value)}
+          />
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+            <TextField
+              label="Начало"
+              type="datetime-local"
+              value={
+                selectedRange?.start ? selectedRange.start.slice(0, 16) : ""
+              }
+              onChange={(e) =>
+                setSelectedRange((prev) => ({
+                  start: new Date(e.target.value).toISOString(),
+                  end: prev?.end,
+                }))
+              }
+              InputLabelProps={{ shrink: true }}
+              fullWidth
+            />
+            <TextField
+              label="Окончание"
+              type="datetime-local"
+              value={selectedRange?.end ? selectedRange.end.slice(0, 16) : ""}
+              onChange={(e) =>
+                setSelectedRange((prev) => ({
+                  start: prev?.start || new Date().toISOString(),
+                  end: new Date(e.target.value).toISOString(),
+                }))
+              }
+              InputLabelProps={{ shrink: true }}
+              fullWidth
+            />
+          </Stack>
+
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              Категория
+            </Typography>
+            <Stack direction="row" spacing={1} flexWrap="wrap">
+              {CATEGORY_OPTIONS.map((c) => (
+                <Chip
+                  key={c.value}
+                  label={c.label}
+                  onClick={() => setEventCategory(c.value)}
+                  variant={eventCategory === c.value ? "filled" : "outlined"}
+                  sx={{
+                    backgroundColor:
+                      eventCategory === c.value ? c.color : "transparent",
+                    color: eventCategory === c.value ? "#fff" : "inherit",
+                  }}
+                />
+              ))}
+            </Stack>
+          </Box>
+
+          <Box>
+            <Typography variant="subtitle2" gutterBottom>
+              Уведомления
+            </Typography>
+            <FormGroup row>
+              {REMINDER_OPTIONS.map((r) => (
+                <FormControlLabel
+                  key={r.value}
+                  control={
+                    <Checkbox
+                      checked={eventReminders.includes(r.value)}
+                      onChange={() => toggleReminder(r.value)}
+                    />
+                  }
+                  label={r.label}
+                />
+              ))}
+            </FormGroup>
+            <Typography variant="caption" color="text.secondary">
+              Уведомления работают в активной вкладке. Для фоновых уведомлений
+              потребуется Service Worker.
+            </Typography>
+          </Box>
         </DialogContent>
         <DialogActions>
           {editingEventId !== null && (
@@ -326,12 +903,25 @@ function App() {
           <Button
             onClick={handleSaveEvent}
             variant="contained"
-            disabled={!eventTitle.trim()}
+            disabled={!eventTitle.trim() || !selectedRange?.start}
           >
             {editingEventId === null ? "Создать" : "Сохранить"}
           </Button>
         </DialogActions>
       </Dialog>
+
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        language={language}
+        onLanguageChange={setLanguage}
+        notificationsEnabled={notificationsEnabled}
+        onNotificationsChange={setNotificationsEnabled}
+        themeMode={themeMode}
+        onThemeModeChange={setThemeMode}
+        userEmail={user.email}
+        onLogout={handleLogout}
+      />
 
       {/* Диалог подтверждения удаления */}
       <Dialog open={deleteDialogOpen} onClose={handleDeleteCancel}>
